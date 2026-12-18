@@ -19,6 +19,7 @@ import { dirname, join, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { activeConfigPath, readLocalConfig, userConfigPath, writeLocalConfig } from './config.mjs'
+import { DEFAULT_MODEL } from './jev-verdict.mjs'
 import { spawnSync } from 'node:child_process'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -84,7 +85,7 @@ if (keyFoundFrom) {
 /* ---------------- endpoint / model ---------------- */
 
 const endpoint = process.env.JEV_ENDPOINT || cfg.endpoint || 'https://api.typesafe.ai/v1/systemone'
-const model = process.env.JEV_MODEL || cfg.model || 'jev-latest'
+const model = process.env.JEV_MODEL || cfg.model || DEFAULT_MODEL
 report.info.endpoint = endpoint
 report.info.model = model
 report.ok.push(`端点 ${endpoint} · 模型 ${model}（可用 JEV_ENDPOINT / JEV_MODEL / local.json 改）`)

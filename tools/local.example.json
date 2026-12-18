@@ -5,7 +5,7 @@
   "keyFiles": [],
   "stateDir": "",
   "endpoint": "https://api.typesafe.ai/v1/systemone",
-  "model": "jev-latest",
+  "model": "jev-1.16.0",
   "_overrides_about": "渠道表 tools/engine-routes.json 里的 ${占位符} 从取值。注意两类值的性质不同：SEARXNG_URL 属于「取到就能用」；VIDEO_FETCH_CMD / EXIFTOOL_CMD 属于「文件存在 ≠ 真的能用」——填完请各做一次真实调用验证，别只填路径。",
   "overrides": {
     "SEARXNG_URL": "http://127.0.0.1:8080",

@@ -121,7 +121,7 @@ no tier or rail extraction.
 The skill body is not bound to any host, product or tool chain: it names *capabilities*, and
 [`ADAPTING.md`](./ADAPTING.md) maps them onto your environment.
 
-**Verified hosts: DSH 0.1.7-rc.2, 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.2-rc.5 and 0.3.0-rc.3.** DSH 0.1.7-rc.2 was checked end to end on 2026-09-25 (Node 24.21.0, WSL/Linux): the host discovers the skill
+**Verified hosts: DSH 0.1.7-rc.2, 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.2-rc.5, 0.3.0-rc.3 and 0.3.0-rc.4.** DSH 0.1.7-rc.2 was checked end to end on 2026-09-25 (Node 24.21.0, WSL/Linux): the host discovers the skill
 and loads its body; the plugin form mounts on the host's own skill registry with `source: bundled`, its
 description read from `SKILL.md` and `get()` returning that body verbatim; `npm run selftest` passes
 (plugin mount 27/27, `jev-verdict` 25/25, `route` 37/37); `route.mjs regress` is 26/26 offline; and the
@@ -149,6 +149,8 @@ One host behaviour added in this release decides whether *any* plugin loads, so 
 **DSH 0.2.2-rc.5 was checked on 2026-11-19** (Windows). This round could diff, unlike the last two: both published packages were pulled with `npm pack` and compared file by file. `@deepseek-ai/dsh-skill` is **byte-identical** between 0.2.2-rc.3 and 0.2.2-rc.5 — only `package.json` version fields move — and so are `dsh-system-prompt`, `dsh-agent-loop`, `dsh-agent`, `dsh-session`, `dsh-tools`, `dsh-app-boot` and `dsh-plugin-manager`; the two packages that did change (`dsh-llm-deepseek`: a new `CONTENT_REFUSED` error code; `dsh-web`: per-route search-provider selection) are not on this plugin's surface. The registry contract therefore stands as recorded for rc.2, and by that identity the same holds for 0.2.2-rc.3 and rc.4. On the running rc.5 host the session catalogue lists `fact-check` with this repository's `SKILL.md` description (the only possible source: neither `$DSH_HOME/skills` nor the profile's `skills/` holds a copy), and `node tools/smoke-plugin.mjs` is 27/27. Not re-run this round: the other three parts of `npm run selftest` (`jev-verdict`, `route`, `lint-skill`), and an end-to-end report.
 
 **DSH 0.3.0-rc.3 was checked on 2026-12-16** (Windows). A quick contract check against the shipped rc.3 packages, not a full re-run: `@deepseek-ai/dsh-skill`'s `lib/` and `src/` are unchanged from 0.3.0-rc.2 and still export `BUNDLED_SKILL_RANK` (600) together with the same `registerProvider(create: (control: SkillProviderControl) => SkillProvider)` surface and `{ signal, invalidate }` control. On the running rc.3 host the session skill catalogue lists `fact-check` with this repository's `SKILL.md` description. Not re-run this round: `npm run selftest` and an end-to-end report.
+
+**DSH 0.3.0-rc.4 was checked on 2026-12-18** (Windows, Node 26.15.1). The shipped `@deepseek-ai/dsh-skill` 0.3.0-rc.4 still exports `BUNDLED_SKILL_RANK` (600), `SkillRegistry`, and the same `registerProvider(create: (control: SkillProviderControl) => SkillProvider)` surface with `{ signal, invalidate }` control. Its `list()` may also return an explicit `{ candidates, complete }` observation; the plain-array form this provider returns remains valid. Candidate `invocation` is optional and this plugin's boolean `modelInvocable` / `userInvocable` fields pass validation. The package was extracted from the running host's shipped `app.asar` and mounted with the host's own cordis 4.2.1: `ctx.plugin(plugin)` registered one `fact-check` candidate (`source: bundled`, `provider: fact-check`, `rank` 600 equal to the host export, the absolute `SKILL.md` path, and the package root as `resourceBase`), `snapshot()` returned `{ count: 1, complete: true }`, `get()` returned the body (34,511 characters, frontmatter stripped), touching `SKILL.md` emitted exactly one `skills/change`, and disposing removed the provider (count 0). On the running rc.4 host the profile links `dsh-fact-check` to `T:/fact-check-skill`, and the session skill catalogue lists `fact-check` with this repository's `SKILL.md` description. No plugin code change was needed. The bundled suite is green on this host: `smoke-plugin` 27/27, `jev-verdict` 25/25, `route` 48/48, `lint-skill` 236/236. Not re-run this round: an end-to-end fact-check report.
 
 ## Install
 
@@ -213,19 +215,35 @@ Three judgements are inherently about facts rather than about prose, and the ski
 | Is this source primary? | yes/no + probability | when grading each candidate source |
 | Does this page carry usable body text? | yes/no + probability | after fetching — login walls, captchas and JS shells must not count as evidence |
 
-Two things about it are deliberate:
+Three things about it are deliberate:
 
+- **The model version is pinned, not floating.** The client defaults to `jev-1.16.0`, the version
+  jev-guard 0.7.0 pins to because older calling versions will be retired; `JEV_MODEL`, `model` in
+  `local.json`, or `--model` can override it, and `node tools/doctor.mjs --json` reports the effective
+  model. The calibration numbers in `MEASUREMENTS.md` §§1–5 were measured on `jev-1.13.0`; §11 records a
+  2026-12-18 re-run on `jev-1.16.0`, where the `support` judgement regressed materially; §12 adds a
+  paired re-run on an 80-case independent synthetic calibration set, where 1.16.0 still lowered
+  true-support probabilities across the board and no true-support case reached `supported` in either round.
 - **It is optional.** With no key configured, the same three judgements are made by the deterministic
   rules written in `SKILL.md`; nothing else changes. A key can come from the local config
   (`local.json`), from the `TYPESAFE_API_KEY` environment variable, or from `tools/jev-verdict.mjs --key-file`.
-- **A model verdict can only lower a grade, never raise it.** The conclusion tier is decided by the
-  deterministic rule *number of independent sources → tier*; a model saying "the evidence supports this"
-  promotes nothing. Only "insufficient evidence" or "contradicts the evidence" triggers an action.
+- **A model verdict never raises a grade, and `support` is now an advisory signal only.** The conclusion
+  tier is decided by the deterministic rule *number of independent sources → tier*; a model saying "the
+  evidence supports this" promotes nothing. `jev-1.16.0`'s `support` judgement has a known calibration
+  problem: true-support probabilities are shifted down (the old 40-case corpus scored 82.5%–85.0%; the new
+  80-case independent synthetic calibration set scored 72.5% / 77.5% over two rounds, with 0/40 true-support
+  cases reaching `supported` in either round). Jev is still called, but raw `support` tiers are review cues
+  only: they cannot independently downgrade a conclusion or be reported as "disproven"; only deterministic
+  evidence rules may downgrade after they find a real contradiction or insufficiency. `primary_source` and
+  `usable_page` keep their existing roles.
 
 Measured reliability per judgement, the prompt-injection defences applied before anything reaches the
 model, and the commands to reproduce the numbers are in [`MEASUREMENTS.md`](./MEASUREMENTS.md) —
 including one judgement that is deliberately **never asked**, because its single-question accuracy
-measured 62.5%.
+measured 62.5%. The decision thresholds remain unchanged after the `jev-1.16.0` re-run and the
+expanded independent calibration set; any recalibration is a separate decision. Whenever a report uses
+Jev, the "Tools and capabilities used" section must disclose the actual model version, the known
+`support` issue, and the advisory-only handling.
 
 ## Verify it yourself
 

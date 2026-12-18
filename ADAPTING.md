@@ -45,7 +45,7 @@ node tools/route.mjs regress --file cases/route-cases-neutral.json   # 期望 33
 | # | 决定 | 在哪 | 说明 |
 |---|---|---|---|
 | 1 | **搜索能力怎么来** | 你的 agent / `SKILL.md` 的能力映射表 | 至少要有"关键词检索 + 打开网页正文"。有搜索 API（Brave / Tavily / SerpAPI / 自托管元搜索…）就按名字填进映射表；没有就退化为串行搜索 |
-| 2 | **要不要决策模型判据层** | `local.json` 的 `keyFile` 或 `TYPESAFE_API_KEY` | 默认协议是 TypeSafe System One（`POST /v1/systemone`，`{model, state, questions}`）；也可用 `JEV_ENDPOINT`/`JEV_MODEL` 指向兼容端点。不需要就跳过，技能照常工作 |
+| 2 | **要不要决策模型判据层** | `local.json` 的 `keyFile` 或 `TYPESAFE_API_KEY` | 默认协议是 TypeSafe System One（`POST /v1/systemone`，`{model, state, questions}`），默认模型固定为 `jev-1.16.0`；也可用 `JEV_ENDPOINT`/`JEV_MODEL` 指向兼容端点。不需要就跳过，技能照常工作 |
 | 3 | **本机渠道值与本机约定** | `local.json` 的 `overrides` / `capabilities` / `outputConvention` / `runtimeNotes` | `overrides`：`${SEARXNG_URL}` `${HTTP_PROXY_URL}` `${VIDEO_FETCH_CMD}` `${EXIFTOOL_CMD}` —— 数据表里全是占位符，未填不影响运行，只影响计划里的提示。另三个字段可选：`capabilities` 把能力名绑到本机工具名，`outputConvention` 声明本机报告段序/纪律，`runtimeNotes` 记运行时基线（哪个引擎被拦、哪些站点必须走代理）。**填了这些就不必改正文** |
 | 4 | **怎么装载** | 你的框架 | 吃 skill 的（Claude Code 等）：直接给本目录（`SKILL.md` 带 frontmatter）。吃 `AGENTS.md` 之类的：用 `node tools/make-instructions.mjs` 生成 `INSTRUCTIONS.md`（同正文、无 frontmatter）接进系统提示 |
 
@@ -57,7 +57,7 @@ node tools/route.mjs regress --file cases/route-cases-neutral.json   # 期望 33
 
 | 判断 | 有模型时 | 没有模型时 |
 |---|---|---|
-| 这批证据是否支持该论断 | `ask --question support` → 概率 | 逐条对齐"主体 / 时间 / 数字 / 方向"四要素；任何一项对不上就归入"证据不足" |
+| 这批证据是否支持该论断 | `ask --question support` → 概率；**仅作辅助复核线索**（`jev-1.16.0` 已知真支持概率偏低，不得单独升降档或写成已证伪） | 逐条对齐"主体 / 时间 / 数字 / 方向"四要素；任何一项对不上就归入"证据不足" |
 | 该来源是否一手 | `ask --question primary_source` | 按 `SKILL.md` 的来源分级表判定 |
 | 这个页面是否可用正文 | `ask --question usable_page` | 看是否有成段正文、是否与主题一致；像登录墙/验证码页就不计入证据 |
 
@@ -71,6 +71,7 @@ node tools/route.mjs regress --file cases/route-cases-neutral.json   # 期望 33
 - 每次改判据都要重跑 `cases/` 下的回归（support / injection / provenance / usable_page 四套），把新数字写进 `MEASUREMENTS.md`。
 - 阈值同样要留依据：当前 `TIERS` 的 0.8 / 0.5 是对 support 语料扫出来的操作曲线（见 `MEASUREMENTS.md` §1.2），改阈值要照同样办法重扫并记录。
 - 换环境或换模型版本后，**先复跑再信任**：官方明确说过非英语（含 CJK）"handled but not equally well"，且限流与模型能力会变。
+- **已知降权（2.0.4）**：`jev-1.16.0` 的 `support` 在旧 40 例与新 80 例独立合成校准集上均显示真支持概率下移（新集两轮准确率 72.5% / 77.5%，真支持 0/40 达到 `supported`）。阈值与判据文本未改，但实际判断中 `support` 仅作辅助信号：不得单独降档/升档或对外写成"已证伪"；使用 Jev 的报告必须在「工具与能力使用情况」披露模型版本与该问题。
 - 要用英文判据：自行翻译**并重新校准**（官方称英文准确率最高，值得做），不要机翻后照用。
 
 ---

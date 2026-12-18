@@ -5,6 +5,25 @@
 
 **English (from 2.0.0) → [CHANGELOG.en.md](./CHANGELOG.en.md)**
 
+## 2.0.4 — 2026-12-18
+
+**`jev-1.16.0` 的 `support` 降权为辅助信号，并在实际判断与报告中披露已知标定问题**
+
+- **模型版本**：默认模型保持固定的 `jev-1.16.0`；本机 `local.json` 与 `node tools/doctor.mjs --json` 的实际生效模型均为 `jev-1.16.0`。
+- **已知问题**：自带 40 例复跑两轮 82.5% / 85.0%（Brier 0.0970 / 0.0985）；新增 80 例独立合成校准集两轮 72.5% / 77.5%（Brier 0.1486 / 0.1449），真支持概率整体低于配对 1.13.0，两轮均 0/40 真支持达到 `supported`，不支持侧 0/40 误收。阈值 `0.8 / 0.5`、判据文本与 `tierOf` 原始映射未改（详见 `MEASUREMENTS.md` §11–§12）。
+- **实际判断降权**：继续调用 Jev，但 `support` 降为辅助信号（`tools/jev-verdict.mjs` 的 `SUPPORT_USAGE`：`weight: 'advisory'`、`affectsConclusionTier: false`）。`ask` / `tier` / `judgeMany` 的输出与日志显式带出降权标识、已知问题与处置说明。`support` 的 `unsure` / `contradicted` 只触发四要素复核与按需继续搜索，不得单独降档/升档或写成「已证伪」；只有确定性证据规则确认矛盾或证据不足才允许降档。`primary_source` / `usable_page` 用法不变，`sufficient` 仍不单独用于停止搜索。
+- **报告披露**：使用 Jev 时，报告「工具与能力使用情况」必须写明实际模型版本、`support` 仅作辅助复核且未单独改档，以及已知真支持概率偏低（独立合成校准集两轮 0/40 真支持进入 `supported`）与最终由确定性规则定档；英文报告同样披露。`SKILL.md` / `FOR-AI.md` / `INSTRUCTIONS.md`、README、ADAPTING 与 MEASUREMENTS 同步更新。
+- **兼容性**：DSH 0.3.0-rc.4 复检通过。将随宿主发布的 `@deepseek-ai/dsh-skill` 0.3.0-rc.4 配宿主自带 cordis 4.2.1 实际挂载，候选、`snapshot`、正文读取、`SKILL.md` 改动触发 `skills/change`、销毁均通过；运行中的 rc.4 会话技能目录列出的 `fact-check` 取自本仓 `SKILL.md`。无需改动插件代码。`npm run selftest`：27/27、25/25、48/48、236/236。复检记录同步写入中英文 README。
+
+## 2.0.3 — 2026-12-18
+
+**Jev 调用模型固定为 `jev-1.16.0`，并记录迁移复测**
+
+- **模型迁移**：`tools/jev-verdict.mjs` 的默认模型由浮动别名 `jev-latest` 改为 `jev-1.16.0`，与 jev-guard 0.7.0 固定的版本一致（旧调用版本将被废弃）；`tools/doctor.mjs` 的兜底、`tools/local.example.json` 同步，本机 `local.json` 也已固定为 `jev-1.16.0`。`JEV_MODEL`、`local.json` 的 `model` 或 `--model` 仍可覆盖；`node tools/doctor.mjs --json` 报告实际生效的模型。
+- **可追溯**：`jev-verdict` 的运行时日志，以及 `judgeMany` / `tier` 输出中的结果，都带实际返回的 `model`。
+- **判据文本与 `TIERS` 阈值（0.8 / 0.5）未动**。五套自带语料在 1.16.0 上各跑两轮真实调用（240 次，约 $0.0058）：`support` 明显变差，33/40（82.5%，Brier 0.0970）与 34/40（85.0%，Brier 0.0985），低于 1.13.0 历史的 37/40（92.5%，Brier 0.044–0.052）；6 条真值为「支持」的样本两轮都低于 0.5。`p >= 0.8` 上档仍只选中真值为「支持」的样本，`contradicted` 仍只能读作「证据不足或被反驳，需人工复核」。`injection` / `provenance` / `usable_page` 在历史区间内或更好；`sufficient` 准确率略升、Brier 变差，仍不单独采用。详见 `MEASUREMENTS.md` §11；是否重校准阈值需单独决定。
+- **独立校准集**：新增 `cases/support-cases-calibration-v1.json`（80 条全新合成样例：40 支持 / 40 不支持；标签在首次调用模型前锁定并经独立逐例复核）。1.16.0 配对 1.13.0 各跑两轮真实调用（四轮 320 次，约 $0.0076）：1.16.0 为 58/80（72.5%，Brier 0.1486）与 62/80（77.5%，Brier 0.1449），1.13.0 两轮均为 80/80（Brier 0.0093 / 0.0090）。1.16.0 把 40 条真支持的概率两轮全部压到 1.13.0 以下，真支持最高仅 0.74 / 0.73，两轮均无一条达到 `supported`（1.13.0 为 37/40）；40 条不支持在两模型上均无 p ≥ 0.5 的误收。该集再次确认 1.16.0 的概率标定下移；阈值、判据文本与档位逻辑未改，且该集为刻意含边界类型的合成观察集，不直接外推线上降档率。详见 `MEASUREMENTS.md` §12。
+
 ## 2.0.2 — 2026-11-12
 
 **多问输入有了通用契约；报告与出图都还原原始提问**

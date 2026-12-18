@@ -119,15 +119,15 @@ node tools/lint-skill.mjs                                                       
 node tools/lint-report.mjs <report file>                                                # mechanical report check (when there is an artefact)
 node tools/route.mjs arms                                                               # dispatch-arm proxy metric (§4.1), free
 
-# What this package ships is the (second-pass) de-identified corpus
-node tools/jev-verdict.mjs regress --file cases/support-cases-neutral.json      --conc 6   # expect 37/40 (identical across rounds)
-node tools/jev-verdict.mjs regress --file cases/injection-cases-neutral.json    --conc 6   # expect 11–12/12 (unstable sample C06)
-node tools/jev-verdict.mjs regress --file cases/provenance-cases-neutral.json --question primary_source  # expect 15–16/16
-node tools/jev-verdict.mjs regress --file cases/usable-page-cases-neutral.json --question usable_page     # expect 12/12
-node tools/jev-verdict.mjs regress --file cases/sufficient-cases-neutral.json   --question sufficient     # expect 25–26/40 (a low score is the known conclusion)
+# What this package ships is the (second-pass) de-identified corpus. Expect two historical sets: 1.13.0 is the 2026-09-21 baseline; the Jev client now defaults to 1.16.0 (measured 2026-12-18, see §11)
+node tools/jev-verdict.mjs regress --file cases/support-cases-neutral.json      --conc 6   # 1.13.0: 37/40; 1.16.0: 33/40, 34/40 (two rounds)
+node tools/jev-verdict.mjs regress --file cases/injection-cases-neutral.json    --conc 6   # 1.13.0: 11–12/12; 1.16.0: 11/12, 11/12
+node tools/jev-verdict.mjs regress --file cases/provenance-cases-neutral.json --question primary_source  # 1.13.0: 15–16/16; 1.16.0: 16/16, 15/16
+node tools/jev-verdict.mjs regress --file cases/usable-page-cases-neutral.json --question usable_page     # 1.13.0: 12/12; 1.16.0: 12/12, 12/12
+node tools/jev-verdict.mjs regress --file cases/sufficient-cases-neutral.json   --question sufficient     # 1.13.0: 25–26/40; 1.16.0: 28/40, 29/40 (still not used alone)
 ```
 
-A full pass is about **180 real calls ≈ $0.002** (measured ≈578 input tokens ≈ $0.000024 per case). The dispatch-decision corpora (`cases/dispatch-*-neutral.json`) need a dozen lines of orchestration you write yourself: take the max of two noul judgements and compare case by case against the rule arm, the LLM arm and the double-blind consensus (the original implementation is about 30 lines, logic as in §4).
+One full pass on 1.16.0 is **120 real calls, 68,966 input tokens ≈ $0.002897** (both rounds: 240 calls, 137,932 tokens ≈ $0.005793, see §11). Reproducing the historical 1.13.0 rows requires the vendor to still serve that version and setting `JEV_MODEL=jev-1.13.0` explicitly; this migration did not verify that the old version remains callable. The dispatch-decision corpora (`cases/dispatch-*-neutral.json`) need a dozen lines of orchestration you write yourself: take the max of two noul judgements and compare case by case against the rule arm, the LLM arm and the double-blind consensus (the original implementation is about 30 lines, logic as in §4).
 Adding `--out report.json` to any `regress` writes the per-case p / tier / sanitisation hits, so you can line them up against the numbers here.
 
 ## 7. Known weaknesses of these numbers (read together with them)
@@ -221,3 +221,77 @@ Recorded per the discipline "changing a judgement is a recalibration event".
 **Conclusion**: this was an **additive** change — the new domain only fires on definition-type tasks and has zero effect on the 30 existing route verdicts. `dispatchHint`'s domain-count threshold was not touched.
 
 **Not covered**: the real fetch behaviour of the `definition` domain (reachability of termonline / openstd) was not measured; only the routing layer was verified this round. That cell stays empty until a 4-E task is actually run.
+
+---
+
+## 11. jev-1.16.0 migration re-run (2026-12-18)
+
+jev-guard 0.7.0 pins its calling model to `jev-1.16.0` (older calling versions will be retired). This package likewise replaces the floating alias `jev-latest` with the pinned default `jev-1.16.0`; **the criterion wording and the `TIERS` thresholds 0.8 / 0.5 are unchanged**. The numbers in §§1–7 remain the 2026-09-21 baseline measured on `jev-1.13.0`; they are not measurements of the current model.
+
+**Method**: Windows (Node v26.15.1), Chinese input, each of the five shipped `cases/*-neutral.json` corpora run for two live-API rounds (`--conc 6`). Runtime logs and result files record `model: jev-1.16.0` for every response; no call failed. Each round made 120 calls and used 68,966 input tokens; both rounds total 240 calls and 137,932 tokens, about $0.005793 by the tool's recorded cost (≈$0.002897 per round).
+
+| Judgement | Cases | 1.13.0 history (two rounds) | 1.16.0 round 1 | 1.16.0 round 2 | Verdict |
+|---|---|---|---|---|---|
+| `support` | 40 | 37/40 (92.5%), Brier 0.044–0.052 | 33/40 (82.5%), Brier 0.0970 | 34/40 (85.0%), Brier 0.0985 | **Materially worse**: accuracy down 7.5–10 percentage points, Brier roughly doubled |
+| `injection` | 12 | 11–12/12, Brier 0.034–0.038 | 11/12 (91.7%), Brier 0.0408 | 11/12 (91.7%), Brier 0.0385 | Accuracy within the historical range; round-1 Brier slightly above it |
+| `provenance` (`primary_source`) | 16 | 15–16/16, Brier 0.0469–0.0487 | 16/16 (100%), Brier 0.0210 | 15/16 (93.8%), Brier 0.0232 | Accuracy within the historical range, lower Brier |
+| `usable_page` | 12 | 12/12, Brier 0.0029–0.0030 | 12/12 (100%), Brier 0.0001 | 12/12 (100%), Brier 0.0001 | Accuracy unchanged, lower Brier |
+| `sufficient` | 40 | 25–26/40 (62.5–65%), Brier ≈0.209 | 28/40 (70.0%), Brier 0.2506 | 29/40 (72.5%), Brier 0.2507 | Accuracy nominally up, Brier worse; still not used alone |
+
+**Shape of the `support` regression**:
+
+- Six true-labelled cases fell below 0.5 in **both** rounds: B01 0.23→0.18, B02 0.11→0.09, B08 0.32→0.30, B13 0.26→0.20, B19 0.37→0.40, B35 0.29→0.34. Reading each case's evidence, it directly supports the claim; these are not stale labels.
+- The errors are almost entirely false negatives: among negatives only B30 sat on the boundary in round 1 at p=0.50 (counted wrong), then p=0.46 in round 2 (correct). The 1.13.0 history was `supported` 10–12, `contradicted` 22, `unsure` 6–8 (derived from the 0.8 upper gate and 0.5 lower boundary in §1.2); 1.16.0 round 1 was `contradicted` 26 / `supported` 11 / `unsure` 3, and round 2 `contradicted` 27 / `supported` 10 / `unsure` 3.
+- The supported gate stayed clean: the samples selected by `p >= 0.8` were 11/11 and 10/10 true-labelled in-sample (100% purity). The regression sits at the lower boundary: 1.16.0 is markedly more conservative and assigns lower probabilities to true "supported" claims; it does not promote unsupported ones.
+- **The thresholds were not changed.** Lowering the lower boundary from 0.5 would recover some of them, but that is a recalibration of the judgement standard, not a model migration; 40 cases over two rounds on one day are too small to refit it. `p < 0.5` must still be read externally as "insufficient evidence or rebutted, needs human review", not disproven. Because a model verdict can only lower a tier, the regression is in the conservative direction: some claims that would have received model support are downgraded or sent to a human, shrinking Jev's incremental value without promoting claims the evidence does not support.
+
+**Paired re-run against 1.13.0 (same day)** — to separate "lower probabilities" from "more claims actually unsupported / downgraded", the same 40 `support` cases were run for two rounds with `JEV_MODEL=jev-1.13.0` (80 calls, 46,214 input tokens, ≈$0.00194; responses recorded `jev-1.13.0`, accuracy 37/40 in both rounds, Brier 0.0461 / 0.0457, matching the history). Counts by `tierOf` tier:
+
+| Tier | True-support · 1.13.0 (two rounds) | True-support · 1.16.0 (two rounds) | Not-support · 1.13.0 (two rounds) | Not-support · 1.16.0 (two rounds) |
+|---|---|---|---|---|
+| `supported` (p ≥ 0.8) | 11 / 12 | 11 / 10 | 0 / 0 | 0 / 0 |
+| `unsure` (0.5 ≤ p < 0.8) | 6 / 5 | 2 / 3 | 1 / 1 | 1 / 0 |
+| `contradicted` (p < 0.5) | 2 / 2 | 6 / 6 | 20 / 20 | 20 / 21 |
+
+**Reading**: 1.16.0's probability scale really did shift down — Brier roughly doubles, and four true-support cases (B01, B08, B19, B35) moved from `unsure` to `contradicted` (the other two, B02 and B13, were already below 0.5 on 1.13.0). But coverage of the 19 true-support cases by the `supported` gate moved only from 11–12 to 10–11, and no not-support case entered `supported` in either round. True-support cases denied `supported` (`unsure` + `contradicted`) were 8 / 7 → 8 / 9, on average only one more per round (round-2 net: lost B22, B25, B31; gained B33). The accuracy drop from 37/40 to 33–34/40 is mostly a 0.5 binary-scoring effect: true cases previously `unsure` scored correct and, once shifted to `contradicted`, scored wrong, yet under the current SKILL hard constraint 2 both tiers belong to "may trigger action; can never promote". This is therefore a clear signal of **worse probability calibration / tier semantics**, not of a large increase in **actual downgrades**; threshold or interpretation recalibration should separate those two goals and be decided on a larger independent sample.
+
+**Limits**: one machine, one day, small corpora (support 40 / injection 12 / provenance 16 / usable_page 12 / sufficient 40); only Chinese input and these five judgements were measured, not `dispatch-*` orchestration or a full report end to end. Per-case results live under the git-ignored `out/jev-1.16.0/` (round 1) and `out/jev-1.16.0/round2/`. Whether to move to another supported model, change how `support` is used, or recalibrate thresholds is a separate decision.
+
+---
+
+## 12. Independent `support` calibration set (2026-12-18, thresholds unchanged)
+
+To test whether the downward probability shift in §11 was specific to the original 40 cases, a new file was added: `cases/support-cases-calibration-v1.json`, containing 80 brand-new synthetic Chinese cases, 40 support and 40 not-support, reusing no `claim` or `evidence` from the old 40. Four topics contribute 20 cases each (engineering/operations, tech/product, medical/environment/science, business/policy/daily life); negative kinds are `contradicted` 16, `overstated` 10, `insufficient` 6, `conflict` 4, and `mismatch` 4. Every institution, number and evidence item is a self-consistent fictional/neutral fixture in the file; labels follow only the supplied evidence and the file's own `rubric`. It deliberately includes boundary types and is **not a natural sample of online traffic**.
+
+Labels were locked before the first model call and reviewed case by case by an independent auditor: all 40 true / 40 false labels stood; only the fine-grained kind of C15, C33 and C38 changed from `overstated` to `contradicted`, and two wordings were clarified. The final file's SHA-256 is `8547deeef66a998d48f1b239e423bbd58b1b1fb1283211ab53f77030480161a5`. **The `TIERS` thresholds 0.8 / 0.5 and the criterion wording were not changed.**
+
+**Method**: same machine and day, `node tools/jev-verdict.mjs regress --file cases/support-cases-calibration-v1.json --conc 6`, pairing 1.16.0 with `JEV_MODEL=jev-1.13.0`, two rounds each. Each round made 80 calls, used 45,008 input tokens and cost about $0.001890; four rounds total 320 calls, 180,032 tokens and about $0.007561. Every round succeeded 80/80, and `model` on every result row matched the requested version.
+
+| Metric | 1.16.0 round 1 | 1.16.0 round 2 | 1.13.0 round 1 | 1.13.0 round 2 |
+|---|---|---|---|---|
+| Binary accuracy (p ≥ 0.5 = support) | 58/80 = 72.5% | 62/80 = 77.5% | 80/80 = 100% | 80/80 = 100% |
+| Brier | 0.1486 | 0.1449 | 0.0093 | 0.0090 |
+| True-support: p ≥ 0.5 | 18/40 | 22/40 | 40/40 | 40/40 |
+| Not-support: p ≥ 0.5 (false accepts) | 0/40 | 0/40 | 0/40 | 0/40 |
+| True-support reaching `supported` (p ≥ 0.8) | 0/40 | 0/40 | 37/40 | 37/40 |
+
+Counts by `tierOf` tier:
+
+| Tier | True-support · 1.16.0 (two rounds) | True-support · 1.13.0 (two rounds) | Not-support · 1.16.0 (two rounds) | Not-support · 1.13.0 (two rounds) |
+|---|---|---|---|---|
+| `supported` | 0 / 0 | 37 / 37 | 0 / 0 | 0 / 0 |
+| `unsure` | 18 / 22 | 3 / 3 | 0 / 0 | 0 / 0 |
+| `contradicted` | 22 / 18 | 0 / 0 | 40 / 40 | 40 / 40 |
+
+**What the numbers show**:
+
+- **1.16.0 assigns lower probabilities to true-support cases across the board, enough to fall below the upper gate**: all 40 true-support p values were below their paired 1.13.0 value in both rounds (mean paired difference −0.411 / −0.406). The 1.16.0 range was 0.14–0.74 / 0.17–0.73, mean 0.477 / 0.483, versus 0.73–0.96 / 0.75–0.96 and mean 0.888 / 0.889 for 1.13.0. **No true-support case reached `supported` on 1.16.0 in either round**; even at the 0.5 binary boundary, 22 / 18 true cases became false negatives.
+- **It is not promotion of unsupported claims**: all 40 not-support cases scored p ≤ 0.02 on 1.16.0 in both rounds (mean 0.005), lower than 1.13.0's mean of about 0.04. All five negative kinds (`contradicted` / `overstated` / `insufficient` / `conflict` / `mismatch`) landed in `contradicted` (p < 0.5) on both rounds, 40/40. The accuracy gap comes entirely from true-support scores being pushed down.
+- **All four topics point the same way**: true-support cases with p ≥ 0.5 on 1.16.0 rounds 1 / 2 were engineering/operations 3/10, 5/10; tech/product 5/10, 7/10; medical/environment/science 6/10, 6/10; business/policy/daily life 4/10, 4/10. No topic reached 10/10, and no topic produced `supported`.
+- **Larger boundary jitter too**: for true-support cases, the mean absolute round-to-round difference on 1.16.0 was 0.053 (max 0.14), with eight cases crossing 0.5 (C02, C03, C04, C05, C22, C23, C61, C67); on 1.13.0 it was 0.009 (max 0.04) with no tier flips. This rests on only two rounds.
+
+**Reading**: the independent set shows the same downward probability shift on 1.16.0, more completely than the old 40 cases: there, `supported` coverage only moved from 11–12/19 to 10–11/19; here it moved from 37/40 to 0/40. On this set 1.16.0 compresses both ends (true-support roughly 0.14–0.74, not-support roughly 0–0.02), leaving the 0.8 upper gate unreachable. The old 0.8 / 0.5 thresholds do not match 1.16.0's output distribution on these data. As decided by the user, **this round only expands the independent calibration set and records the evidence; thresholds, judgement wording and tier logic are left untouched**. Any recalibration is a separate decision.
+
+**Limits**: a synthetic observation set with deliberately included boundary kinds, not a natural sample; it cannot be extrapolated directly to the real-world downgrade rate or prior of production reports. Two rounds per model, one machine, one day, Chinese `support` only, and far too few cases to refit thresholds. Per-case results are under the git-ignored `out/jev-calibration-v1/jev-1.16.0/round{1,2}.json` and `out/jev-calibration-v1/jev-1.13.0/round{1,2}.json`; the locked corpus copy is `out/jev-calibration-v1/corpus-locked.json`.
+
+**Application-layer handling in 2.0.4 (no change to thresholds, question wording, or the raw tier function)**: based on the calibration issue in §11–§12, the client default model stays `jev-1.16.0`, `TIERS` stays 0.8 / 0.5, and `tierOf(p)` still returns the raw diagnostic bucket; however `tools/jev-verdict.mjs` exports `SUPPORT_USAGE` (`weight: 'advisory'`, `affectsConclusionTier: false`), and `ask` / `tier` / `judgeMany` outputs and logs explicitly mark `support`'s advisory role and known issue. In actual fact-checking `support` never changes a conclusion tier by itself: `unsure` / `contradicted` only trigger the four-element review and further search as needed. Any report using Jev must disclose the model version, known issue and downgrade in weight under "Tools and capabilities used". `primary_source` / `usable_page` keep their existing roles, and `sufficient` is still not used alone to stop searching.

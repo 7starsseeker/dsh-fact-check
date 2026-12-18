@@ -45,7 +45,7 @@ Requirement: **Node 18+** (built-in `fetch` and `AbortSignal.timeout`). Zero npm
 | # | Decision | Where | Notes |
 |---|---|---|---|
 | 1 | **Where search comes from** | your agent / the capability table in `SKILL.md` | At minimum you need keyword search plus the ability to open a page's body. If you have a search API (Brave / Tavily / SerpAPI / self-hosted metasearch…) bind it by name; if not, you degrade to serial search |
-| 2 | **Whether you want the judgement layer** | `keyFile` in `local.json`, or `TYPESAFE_API_KEY` | Default protocol is TypeSafe System One (`POST /v1/systemone`, `{model, state, questions}`); `JEV_ENDPOINT` / `JEV_MODEL` can point at a compatible endpoint. Skip it and everything still works |
+| 2 | **Whether you want the judgement layer** | `keyFile` in `local.json`, or `TYPESAFE_API_KEY` | Default protocol is TypeSafe System One (`POST /v1/systemone`, `{model, state, questions}`) with the model pinned to `jev-1.16.0`; `JEV_ENDPOINT` / `JEV_MODEL` can point at a compatible endpoint. Skip it and everything still works |
 | 3 | **Local channel values and conventions** | `overrides` / `capabilities` / `outputConvention` / `runtimeNotes` in `local.json` | `overrides` holds `${SEARXNG_URL}` `${HTTP_PROXY_URL}` `${VIDEO_FETCH_CMD}` `${EXIFTOOL_CMD}` — they are placeholders in the data tables, so leaving them unfilled changes nothing but the hints in a plan. The other three are optional: `capabilities` binds capability names to real local tool names, `outputConvention` declares local section order and rules, `runtimeNotes` records the runtime baseline (which engines get CAPTCHA'd, which sites need a proxy). **Fill these instead of editing the body** |
 | 4 | **How to load it** | your framework | Frameworks that take skills (Claude Code and friends): point them at this directory (`SKILL.md` carries the frontmatter). Frameworks that take `AGENTS.md` and similar: generate `INSTRUCTIONS.md` with `node tools/make-instructions.mjs` (same body, no frontmatter) |
 
@@ -57,7 +57,7 @@ The skill's **only hard external dependency** is: internet access plus something
 
 | Judgement | With a model | Without one |
 |---|---|---|
-| Does this evidence support the claim | `ask --question support` → probability | Align subject / time / number / direction; any mismatch goes to "insufficient evidence" |
+| Does this evidence support the claim | `ask --question support` → probability; **advisory review cue only** (`jev-1.16.0` is known to shift true-support probabilities down; it must not independently change a tier or be reported as disproven) | Align subject / time / number / direction; any mismatch goes to "insufficient evidence" |
 | Is this source primary | `ask --question primary_source` | Use the source-grading table in `SKILL.md` |
 | Does this page carry usable text | `ask --question usable_page` | Look for real paragraphs that match the topic; a login wall or CAPTCHA page does not count as evidence |
 
@@ -71,6 +71,7 @@ The skill's **only hard external dependency** is: internet access plus something
 - Every judgement change must re-run the corpora under `cases/` (support / injection / provenance / usable_page) and write the new numbers into `MEASUREMENTS.md`.
 - Thresholds need the same evidence trail: the current `TIERS` values 0.8 / 0.5 were swept from the support corpus (see `MEASUREMENTS.md` §1.2); re-sweep the same way and record it.
 - **Re-run before you trust it** after an environment or model change: the vendor says non-English (CJK included) is "handled but not equally well", and rate limits and model quality drift.
+- **Known downgrade in weight (2.0.4)**: `jev-1.16.0`'s `support` shifts true-support probabilities down on both the old 40-case set and the new 80-case independent synthetic calibration set (new set two-round accuracy 72.5% / 77.5%, with 0/40 true-support cases reaching `supported`). Thresholds and question wording are unchanged, but in actual decisions `support` is advisory only: it cannot independently downgrade/upgrade a conclusion or be reported as "disproven"; any report that uses Jev must disclose the model version and this issue under "Tools and capabilities used".
 - English judgements are worth doing, but translate **and recalibrate** — do not machine-translate and reuse.
 
 ---

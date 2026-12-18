@@ -9,9 +9,11 @@
  *   2. Questions are FACTUAL noul questions ("is this source a primary source?"),
  *      never fuzzy semantic choices — measured 97.5% (noul) vs 62.5% (choice)
  *      on the same Chinese inputs.
- *   3. Jev may only DOWNGRADE. A high p never upgrades a claim's published
- *      tier: the deterministic source-count table in SKILL.md stays
- *      authoritative. Only `contradicted` / `unsure` can act on the verdict.
+ *   3. Jev never promotes a claim. `support` is advisory-only in this release:
+ *      it may not independently downgrade the deterministic tier either. A low
+ *      `support` score only triggers review, because jev-1.16.0 is known to
+ *      bias true-support probabilities low (MEASUREMENTS.md §11-§12).
+ *      `primary_source` / `usable_page` remain in use under their own rules.
  *   4. Evidence is sanitised before it is sent: HTML/Markdown comments and
  *      instruction-shaped lines are stripped, because injected text flipped
  *      the model in 2/12 adversarial cases while explicit injections never did.
@@ -35,7 +37,8 @@ import { readLocalConfig, userConfigPath } from './config.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ENDPOINT = 'https://api.typesafe.ai/v1/systemone'
-const MODEL = 'jev-latest'
+/** Pinned decision model; a floating alias can change behaviour silently. */
+export const DEFAULT_MODEL = 'jev-1.16.0'
 const PRICE_PER_MTOK = 0.042
 
 /**
@@ -45,7 +48,7 @@ const PRICE_PER_MTOK = 0.042
  * endpoint — so the code itself stays portable and never hardcodes a host.
  *
  *   { "keyFile": "…", "keyFiles": ["…"], "stateDir": "…",
- *     "endpoint": "https://…", "model": "jev-latest", "overrides": { "SEARXNG_URL": "…" } }
+ *     "endpoint": "https://…", "model": "jev-1.16.0", "overrides": { "SEARXNG_URL": "…" } }
  */
 export function localConfig() {
   try {
@@ -79,7 +82,7 @@ export function endpoint() {
 }
 
 export function modelName() {
-  return process.env.JEV_MODEL || localConfig().model || MODEL
+  return process.env.JEV_MODEL || localConfig().model || DEFAULT_MODEL
 }
 
 /* ================================================================== *
@@ -173,6 +176,26 @@ export function tierOf(p) {
   if (p >= TIERS.unsure.min) return 'unsure'
   return 'contradicted'
 }
+
+/**
+ * Operational policy for the `support` judgement.
+ *
+ * On the 80-case independent calibration set, jev-1.16.0 scored 72.5% / 77.5%
+ * (Brier 0.1486 / 0.1449), lowered every true-support p value relative to its
+ * paired jev-1.13.0 run, and put 0/40 true-support cases in `supported` in
+ * both rounds (1.13.0: 37/40). Thresholds and question wording stay unchanged
+ * for diagnostics, but actual fact-check decisions treat `support` as a
+ * lower-weight advisory signal rather than a tier determinant.
+ */
+export const SUPPORT_USAGE = Object.freeze({
+  weight: 'advisory',
+  affectsConclusionTier: false,
+  requiresReviewWhenLow: true,
+  knownIssue:
+    'jev-1.16.0 的 support 对真支持概率偏低：80 例独立校准集两轮 58/80、62/80，真支持达到 supported 为 0/40；详见 MEASUREMENTS.md §11–§12。',
+  handling:
+    '继续调用 Jev，但 support 仅作辅助复核：p < 0.8 时先按主体/时间/数字/方向四要素复核并按需继续搜；不得仅凭 support 升降档或写成已证伪，最终档位由独立来源数等确定性规则裁定。',
+})
 
 /* ================================================================== *
  * 2. evidence sanitising — the injection defence
@@ -399,9 +422,23 @@ export async function judgeMany(items, { questionName = 'support', concurrency =
           model: r.model,
           error: r.error ?? undefined,
         }
+        if (questionName === 'support') {
+          verdict.weight = SUPPORT_USAGE.weight
+          verdict.affectsConclusionTier = SUPPORT_USAGE.affectsConclusionTier
+        }
         if (r.error) verdict.tier = 'unknown'
         out[i] = verdict
-        logVerdict({ question: questionName, id: it.id, p: r.p, ms: r.ms, tokens: verdict.tokens, error: r.error ?? null, flags })
+        logVerdict({
+          question: questionName,
+          id: it.id,
+          p: r.p,
+          ms: r.ms,
+          tokens: verdict.tokens,
+          model: r.model,
+          weight: verdict.weight,
+          error: r.error ?? null,
+          flags,
+        })
         if (onEach) onEach(verdict, i)
       }
     }),
@@ -541,7 +578,14 @@ async function main() {
     const { state, flags } = buildState(claim, evidence)
     const r = await callJev(state, questionName, { key })
     const tier = questionName === 'support' ? tierOf(r.p) : undefined
-    console.log(JSON.stringify({ claim, p: r.p, tier, sanitised: flags, ms: r.ms, model: r.model, error: r.error ?? null }, null, 1))
+    const out = { claim, p: r.p, tier, sanitised: flags, ms: r.ms, model: r.model, error: r.error ?? null }
+    if (questionName === 'support') {
+      out.weight = SUPPORT_USAGE.weight
+      out.affectsConclusionTier = SUPPORT_USAGE.affectsConclusionTier
+      out.knownIssue = SUPPORT_USAGE.knownIssue
+      out.handling = SUPPORT_USAGE.handling
+    }
+    console.log(JSON.stringify(out, null, 1))
     return
   }
 
@@ -557,8 +601,15 @@ async function main() {
     const s = await callJev(state, 'sufficient', { key })
     console.log(JSON.stringify({
       claim,
-      support: { p: r.p, tier: tierOf(r.p), ms: r.ms },
-      sufficient: { p: s.p, ms: s.ms },
+      support: {
+        p: r.p,
+        tier: tierOf(r.p),
+        weight: SUPPORT_USAGE.weight,
+        affectsConclusionTier: SUPPORT_USAGE.affectsConclusionTier,
+        ms: r.ms,
+        model: r.model,
+      },
+      sufficient: { p: s.p, ms: s.ms, model: s.model },
       // 不输出「是否继续搜」的布尔：sufficient 单测只有 62.5%，把它做成可直接
       // 执行的开关正是本包明令禁止的用法。停止搜索由确定性规则决定。
       stopSearching: {
@@ -567,7 +618,8 @@ async function main() {
         sufficientIsNotEnough:
           'sufficient 判据单测仅 62.5%（MEASUREMENTS §1）—— 只作参考，不得单独据此停止搜索',
       },
-      discipline: 'supported 不改变确定性档位；只有 unsure / contradicted 才允许动作（继续搜、标注分歧、降档）',
+      supportPolicy: SUPPORT_USAGE,
+      discipline: SUPPORT_USAGE.handling,
       sanitised: flags,
     }, null, 1))
     return
@@ -595,9 +647,11 @@ async function main() {
     summary.jevCostUsd = (summary.jevInputTokens * PRICE_PER_MTOK) / 1e6
     summary.sanitisedHits = results.reduce((s, r) => s + (r.sanitised?.length || 0), 0)
     const byTier = results.reduce((m, r) => ({ ...m, [r.tier ?? 'n/a']: (m[r.tier ?? 'n/a'] || 0) + 1 }), {})
-    console.log(JSON.stringify({ summary, byTier }, null, 1))
+    const policy = questionName === 'support' ? SUPPORT_USAGE : undefined
+    if (policy) summary.advisory = true
+    console.log(JSON.stringify({ summary, byTier, policy }, null, 1))
     const out = flag('--out')
-    if (out) writeFileSync(isAbsolute(out) ? out : resolve(process.cwd(), out), JSON.stringify({ summary, results }, null, 1), 'utf8')
+    if (out) writeFileSync(isAbsolute(out) ? out : resolve(process.cwd(), out), JSON.stringify({ summary, results, policy }, null, 1), 'utf8')
     for (const r of results.filter((x) => x.error)) console.log(`  ✗ ${r.id}: ${r.error}`)
     return
   }

@@ -100,7 +100,7 @@ Markdown 报告或 DSH 对话片段渲染成能直接发的 PNG。它的 `report
 技能正文不绑定任何产品、主机或工具链：它只写**能力名**，由 [`ADAPTING.md`](./ADAPTING.md) 把能力
 落到你的环境里。
 
-**已验证宿主：DSH 0.1.7-rc.2、0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.2、0.2.2-rc.5 与 0.3.0-rc.3。** 0.1.7-rc.2 于 2026-09-25 完整跑过一遍（Node 24.21.0，WSL/Linux）：宿主能发现本技能并读入正文；
+**已验证宿主：DSH 0.1.7-rc.2、0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5、0.2.2-rc.1、0.2.2-rc.2、0.2.2-rc.5、0.3.0-rc.3 与 0.3.0-rc.4。** 0.1.7-rc.2 于 2026-09-25 完整跑过一遍（Node 24.21.0，WSL/Linux）：宿主能发现本技能并读入正文；
 插件形态能挂到宿主自己的技能注册表上，`source: bundled`，描述取自 `SKILL.md`，`get()` 交出的正文
 与 `SKILL.md` 逐字一致；`npm run selftest` 全过（插件挂载 27/27、`jev-verdict` 25/25、`route` 37/37）；
 `route.mjs regress` 离线 26/26；判据语料复现 [`MEASUREMENTS.md`](./MEASUREMENTS.md) §6 的预期 ——
@@ -126,6 +126,8 @@ Markdown 报告或 DSH 对话片段渲染成能直接发的 PNG。它的 `report
 **DSH 0.2.2-rc.5 于 2026-11-19 完整跑过一遍**（Windows）。这一轮终于能做 diff，前两轮不行：两个已发布包都用 `npm pack` 拉下来逐文件比对。`@deepseek-ai/dsh-skill` 在 0.2.2-rc.3 与 0.2.2-rc.5 之间**逐字节一致**（只有 `package.json` 的版本字段在动），`dsh-system-prompt`、`dsh-agent-loop`、`dsh-agent`、`dsh-session`、`dsh-tools`、`dsh-app-boot` 与 `dsh-plugin-manager` 同样如此；真正改了的两个包（`dsh-llm-deepseek`：新增 `CONTENT_REFUSED` 错误码；`dsh-web`：按模型路由选搜索 provider）都不在本插件契约面上。所以注册表契约按 rc.2 记录的形态原样成立，且凭这份同一性，0.2.2-rc.3 与 rc.4 一并算数。运行中的 rc.5 宿主上，会话技能目录用本仓 `SKILL.md` 的描述列出了 `fact-check`（只可能来自插件：`$DSH_HOME/skills` 与 profile 的 `skills/` 下都没有副本），`node tools/smoke-plugin.mjs` 27/27。这一轮没复跑的：`npm run selftest` 的另外三段（`jev-verdict`、`route`、`lint-skill`），以及端到端报告。
 
 **DSH 0.3.0-rc.3 于 2026-12-16 做过快速核对**（Windows）。本轮只对着随宿主发布的 rc.3 包核契约，不是完整重跑：`@deepseek-ai/dsh-skill` 的 `lib/` 与 `src/` 相对 0.3.0-rc.2 无变化，仍导出 `BUNDLED_SKILL_RANK`（600）以及同一套 `registerProvider(create: (control: SkillProviderControl) => SkillProvider)` 与 `{ signal, invalidate }` control。运行中的 rc.3 宿主上，会话技能目录列出的 `fact-check` 描述取自本仓 `SKILL.md`。这一轮没复跑：`npm run selftest` 与端到端报告。
+
+**DSH 0.3.0-rc.4 于 2026-12-18 复检通过**（Windows，Node 26.15.1）。随宿主发布的 `@deepseek-ai/dsh-skill` 0.3.0-rc.4 仍导出 `BUNDLED_SKILL_RANK`（600）、`SkillRegistry` 以及同一套 `registerProvider(create: (control: SkillProviderControl) => SkillProvider)` 与 `{ signal, invalidate }` control。其 `list()` 还可返回显式的 `{ candidates, complete }` 观测；本 provider 返回的普通数组形态仍然有效。候选的 `invocation` 仍可省略，本插件的布尔 `modelInvocable` / `userInvocable` 字段通过校验。把该包从运行中宿主的 `app.asar` 取出、配宿主自带的 cordis 4.2.1 实际挂载：`ctx.plugin(plugin)` 注册出一条 `fact-check` 候选（`source: bundled`、`provider: fact-check`、`rank` 600 等于宿主导出、绝对 `SKILL.md` 路径、包根目录作为 `resourceBase`），`snapshot()` 返回 `{ count: 1, complete: true }`，`get()` 交回正文（34,511 字符，frontmatter 已剥离），触碰 `SKILL.md` 恰好广播一次 `skills/change`，拆卸后 provider 被移除（count 0）。运行中的 rc.4 宿主上，profile 把 `dsh-fact-check` 链接到 `T:/fact-check-skill`，会话技能目录列出的 `fact-check` 描述取自本仓 `SKILL.md`。无需改动插件代码。自带套件在该宿主上全绿：`smoke-plugin` 27/27、`jev-verdict` 25/25、`route` 48/48、`lint-skill` 236/236。这一轮未复跑：端到端事实核查报告。
 
 ## 安装
 
@@ -188,15 +190,19 @@ dsh plugin add ./dsh-fact-check
 | 该来源是否一手 | 是/否 + 概率 | 给候选来源分级时 |
 | 这个页面是否可用正文 | 是/否 + 概率 | 抓取之后——登录墙、验证码、JS 空壳不得计入证据 |
 
-两件事是刻意的：
+三件事是刻意的：
 
+- **模型版本固定，不跟随浮动别名。** 客户端默认 `jev-1.16.0`，与 jev-guard 0.7.0 固定的版本一致
+  （旧调用版本将被废弃）；`JEV_MODEL`、`local.json` 的 `model` 或 `--model` 可覆盖，
+  `node tools/doctor.mjs --json` 会报告实际生效的模型。`MEASUREMENTS.md` §1–§5 的标定数字测自
+  `jev-1.13.0`；§11 记录了 2026-12-18 在 `jev-1.16.0` 上的复跑，其中 `support` 判据明显变差；§12 用新增的 80 例独立合成校准集配对复跑，1.16.0 仍把真支持的概率整体压低，两轮均无真支持达到 `supported`。
 - **它是可选的。** 没配密钥时，这三件事由 `SKILL.md` 里写死的确定性规则执行，其余流程完全不变。
   密钥可以来自本机配置 `local.json`、环境变量 `TYPESAFE_API_KEY`，或 `tools/jev-verdict.mjs --key-file`。
-- **模型的判断只能降档，不能升档。** 结论档位由确定性规则「独立来源数 → 档位」裁定；模型说「支持」
-  不会让任何东西升级。只有「证据不足」或「与证据矛盾」才触发动作。
+- **模型的判断永不升档，`support` 已降权为辅助信号。** 结论档位由确定性规则「独立来源数 → 档位」裁定；模型说「支持」不会让任何东西升级。`jev-1.16.0` 的 `support` 存在已知标定问题（真支持概率整体偏低：旧 40 例复跑 82.5%–85.0%，新 80 例独立合成校准集两轮 72.5% / 77.5%，两轮均 0/40 真支持达到 `supported`），因此继续调用 Jev，但 `support` 的原始档位只作复核线索，不得单独触发降档或写成「已证伪」；只有确定性证据规则确认矛盾或证据不足才降档。`primary_source`、`usable_page` 仍按原规则使用。
 
 每条判据的实测可靠性、喂给模型前的提示注入防御、以及复跑命令都在
 [`MEASUREMENTS.md`](./MEASUREMENTS.md)——包括一条**刻意不问**的判据，它的单题准确率实测只有 62.5%。
+`jev-1.16.0` 复跑并扩大独立校准集后，决策阈值仍未改动；实际报告中只要调用 Jev，就必须在「工具与能力使用情况」披露模型版本、`support` 的已知问题与降权处置。是否重校准需单独决定。
 
 ## 自己验一遍
 
